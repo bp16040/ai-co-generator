@@ -1,6 +1,48 @@
-import os
 
-GEMINI_MODEL = os.getenv("GEMINI_MODEL", "gemini-2.5-flash")
-GEMINI_EMBEDDING_MODEL = os.getenv("GEMINI_EMBEDDING_MODEL", "gemini-embedding-001")
-MAX_CHARS_PER_UNIT_CHUNK = int(os.getenv("MAX_CHARS_PER_UNIT_CHUNK", "1800"))
-SESSION_TTL_MINUTES = int(os.getenv("SESSION_TTL_MINUTES", "60"))
+import os
+from functools import lru_cache
+
+import streamlit as st
+from google import genai
+from dotenv import load_dotenv
+
+load_dotenv()
+
+
+def get_setting(name, default=""):
+    try:
+        value = st.secrets.get(name, None)
+        if value not in (None, ""):
+            return str(value)
+    except Exception:
+        pass
+
+    return os.getenv(name, default)
+
+
+GEMINI_MODEL = get_setting(
+    "GEMINI_MODEL", "gemini-2.5-flash"
+)
+
+GEMINI_EMBEDDING_MODEL = get_setting(
+    "GEMINI_EMBEDDING_MODEL", "gemini-embedding-001"
+)
+
+MAX_CHARS_PER_UNIT_CHUNK = int(
+    get_setting("MAX_CHARS_PER_UNIT_CHUNK", "1800")
+)
+
+SESSION_TTL_MINUTES = int(
+    get_setting("SESSION_TTL_MINUTES", "60")
+)
+
+
+@lru_cache(maxsize=1)
+def get_gemini_client():
+
+    api_key = get_setting("GEMINI_API_KEY")
+
+    if not api_key or api_key == "replace_with_your_api_key":
+        return None
+
+    return genai.Client(api_key=api_key)
