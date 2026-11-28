@@ -21,7 +21,7 @@ def get_setting(name, default=""):
 
 
 GEMINI_MODEL = get_setting(
-    "GEMINI_MODEL", "gemini-2.5-flash"
+    "GEMINI_MODEL", "gemini-3.8-flash"
 )
 
 GEMINI_EMBEDDING_MODEL = get_setting(
