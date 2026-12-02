@@ -1,17 +1,14 @@
-import math
 import re
 
-from config import GEMINI_EMBEDDING_MODEL, MAX_CHARS_PER_UNIT_CHUNK, get_gemini_client
+from config import MAX_CHARS_PER_UNIT_CHUNK
 
 
 class SessionRAG:
     """Temporary in-memory retrieval index scoped to one Streamlit session."""
 
-    def __init__(self, session_id: str, client=None):
+    def __init__(self, session_id: str):
         self.session_id = session_id
-        self.client = client if client is not None else get_gemini_client()
         self.chunks = []
-        self.vectors = []
 
     def _split_text(self, text: str, unit_number: int, title: str) -> list:
         text = re.sub(r"\s+", " ", text).strip()
@@ -42,18 +39,6 @@ class SessionRAG:
                 unit.get("title", ""),
             ))
 
-        if self.client:
-            vectors = []
-            try:
-                for chunk in self.chunks:
-                    result = self.client.models.embed_content(
-                        model=GEMINI_EMBEDDING_MODEL,
-                        contents=chunk["text"],
-                    )
-                    vectors.append(list(result.embeddings[0].values))
-                self.vectors = vectors
-            except Exception:
-                self.vectors = []
         return self
 
     @staticmethod
@@ -64,31 +49,17 @@ class SessionRAG:
         if not self.chunks:
             return []
 
-        if self.client and len(self.vectors) == len(self.chunks) and self.vectors:
-            try:
-                result = self.client.models.embed_content(
-                    model=GEMINI_EMBEDDING_MODEL,
-                    contents=query,
-                )
-                q = list(result.embeddings[0].values)
-                qnorm = math.sqrt(sum(x * x for x in q)) or 1.0
-                scored = []
-                for chunk, vector in zip(self.chunks, self.vectors):
-                    denom = qnorm * (math.sqrt(sum(x * x for x in vector)) or 1.0)
-                    similarity = sum(a * b for a, b in zip(q, vector)) / denom
-                    scored.append((similarity, chunk))
-                return [item[1] for item in sorted(scored, key=lambda x: x[0], reverse=True)[:top_k]]
-            except Exception:
-                pass
-
         query_tokens = self._tokens(query)
         scored = []
+        positions = {}
         for chunk in self.chunks:
-            tokens = self._tokens(chunk["text"])
-            score = len(query_tokens & tokens) / max(1, len(query_tokens))
-            scored.append((score, chunk))
-        return [item[1] for item in sorted(scored, key=lambda x: x[0], reverse=True)[:top_k]]
+            unit = chunk["unit_number"]
+            position = positions.get(unit, 0)
+            positions[unit] = position + 1
+            tokens = self._tokens(f"{chunk['title']} {chunk['text']}")
+            scored.append((len(query_tokens & tokens), -position, chunk))
+        ranked = sorted(scored, key=lambda item: item[:2], reverse=True)
+        return [chunk for _, _, chunk in ranked[:top_k]]
 
     def close(self):
         self.chunks = []
-        self.vectors = []

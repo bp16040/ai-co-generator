@@ -1,7 +1,7 @@
 import json
 import re
 
-from modules.gemini import GeminiError, generate_text, require_client
+from modules.grok import GrokError, generate_text, require_api_key
 
 
 _SUBJECT = r"(?:(?:subject|course|paper)[ \t]*(?:name|title)|name[ \t]+of[ \t]+(?:the[ \t]+)?(?:subject|course|paper)|subject|course)"
@@ -52,7 +52,7 @@ def _fallback_metadata(text: str) -> dict:
 
 
 def extract_metadata(raw_text: str) -> dict:
-    """Read labelled metadata locally, using Gemini to fill any gaps."""
+    """Read labelled metadata locally, using Grok to fill any gaps."""
     metadata = _fallback_metadata(raw_text)
     if all(metadata.values()):
         return metadata
@@ -66,8 +66,8 @@ SYLLABUS:
 {raw_text[:24000]}
 """
     try:
-        data = json.loads(generate_text(require_client(), prompt, json_output=True))
-    except (GeminiError, ValueError):
+        data = json.loads(generate_text(require_api_key(), prompt, json_output=True))
+    except (GrokError, ValueError):
         return metadata
     if isinstance(data, dict):
         for field in metadata:

@@ -4,7 +4,7 @@ import uuid
 import pandas as pd
 import streamlit as st
 
-from modules.gemini import GeminiError, require_client, test_connection
+from modules.grok import GrokError, require_api_key, test_connection
 from modules.document_parser import extract_document
 from modules.metadata_extractor import extract_metadata
 from modules.unit_segmenter import detect_units
@@ -21,14 +21,14 @@ st.title("AI Course Outcome Generator")
 st.caption("Upload a syllabus, review its details, and generate five syllabus-grounded Course Outcomes.")
 
 with st.sidebar:
-    if st.button("Test Gemini connection", use_container_width=True):
-        with st.spinner("Checking Gemini..."):
+    if st.button("Test Grok connection", use_container_width=True):
+        with st.spinner("Checking Grok..."):
             try:
                 test_connection()
-            except GeminiError as exc:
+            except GrokError as exc:
                 st.error(str(exc))
             else:
-                st.success("Gemini generation and embeddings are available.")
+                st.success("Grok is connected and can generate JSON.")
     if st.button("Start a new session", use_container_width=True):
         uploader_version = st.session_state.get("uploader_version", 0) + 1
         clear_session(st.session_state)
@@ -107,11 +107,11 @@ if current is not None:
         else:
             try:
                 with st.spinner("Building the syllabus index and generating Course Outcomes..."):
-                    client = require_client()
-                    rag = SessionRAG(current["id"], client)
+                    api_key = require_api_key()
+                    rag = SessionRAG(current["id"])
                     try:
                         rag.build(edited_units)
-                        generated = generate_cos(generation_metadata, edited_units, rag)
+                        generated = generate_cos(generation_metadata, edited_units, rag, api_key=api_key)
                     finally:
                         rag.close()
                 current["result"] = {
@@ -120,7 +120,7 @@ if current is not None:
                     "units": edited_units,
                     "validation": validate_output(generated, edited_units),
                 }
-            except (GeminiError, ValueError) as exc:
+            except (GrokError, ValueError) as exc:
                 st.error(str(exc))
 
 saved = current["result"] if current else None

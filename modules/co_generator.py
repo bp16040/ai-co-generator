@@ -1,7 +1,7 @@
 import json
 import re
 
-from modules.gemini import GeminiError, generate_text, require_client
+from modules.grok import GrokError, generate_text, require_api_key
 
 
 def _decode_json(text: str) -> dict:
@@ -13,11 +13,11 @@ def _decode_json(text: str) -> dict:
     return json.loads(text[start:end + 1])
 
 
-def generate_cos(metadata: dict, units: list, rag) -> dict:
+def generate_cos(metadata: dict, units: list, rag, *, api_key=None) -> dict:
     """Generate five syllabus-grounded Course Outcomes for the subject."""
     if not str(metadata.get("subject", "")).strip():
         raise ValueError("Enter a subject name.")
-    client = rag.client or require_client()
+    api_key = api_key or require_api_key()
 
     unit_text = "\n\n".join(
         f"{unit.get('title', '')}\n{unit.get('content', '')}" for unit in units
@@ -75,15 +75,15 @@ Academic requirements:
 - Use language suitable for formal university curriculum documentation.
 - Return JSON only, without markdown fences or explanatory text.
 """
-    response = generate_text(client, prompt, json_output=True, retry=True)
+    response = generate_text(api_key, prompt, json_output=True, retry=True)
     try:
         result = _decode_json(response)
     except ValueError:
-        raise GeminiError("Gemini returned invalid JSON. Please try again.") from None
+        raise GrokError("Grok returned invalid JSON. Please try again.") from None
 
     outcomes = result.get("course_outcomes")
     if not isinstance(outcomes, list) or len(outcomes) != 5:
-        raise GeminiError("Gemini did not return exactly five Course Outcomes. Please try again.")
+        raise GrokError("Grok did not return exactly five Course Outcomes. Please try again.")
 
     categories = {
         "BT1": "Remember", "BT2": "Understand", "BT3": "Apply",
@@ -92,7 +92,7 @@ Academic requirements:
     cleaned = []
     for index, outcome in enumerate(outcomes, start=1):
         if not isinstance(outcome, dict):
-            raise GeminiError(f"CO{index} was returned in an invalid format.")
+            raise GrokError(f"CO{index} was returned in an invalid format.")
         level = str(outcome.get("bt_level", "BT2")).upper()
         if level not in categories:
             level = "BT2"
