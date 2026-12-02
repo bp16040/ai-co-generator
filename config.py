@@ -18,7 +18,7 @@ def get_setting(name, default=""):
     return os.getenv(name, default)
 
 
-XAI_MODEL = get_setting("XAI_MODEL", "grok-4.7")
+XAI_MODEL = get_setting("XAI_MODEL").strip() or "grok-4.7"
 
 MAX_CHARS_PER_UNIT_CHUNK = int(
     get_setting("MAX_CHARS_PER_UNIT_CHUNK", "1800")

@@ -17,6 +17,26 @@ def require_api_key():
     return api_key
 
 
+def _request_rejection(response):
+    status = response.status_code
+    if status in (400, 422):
+        # Use the provider's body only to select fixed, public troubleshooting text.
+        # It can contain identifiers or echoed request data.
+        detail = response.text[:8192].casefold()
+        if any(term in detail for term in ("credit", "billing", "spending limit", "payment")):
+            hint = "Check the xAI team’s API credits, billing, and spending limit."
+        elif any(term in detail for term in ("context length", "too many tokens", "input too long")):
+            hint = "Shorten the syllabus unit text and retry."
+        elif any(term in detail for term in ("json_object", "response_format", "text.format")):
+            hint = "The configured model rejected the JSON output format. Try another Grok model with structured output support."
+        elif any(term in detail for term in ("model", "entitlement")):
+            hint = "Check that XAI_MODEL is available to the team that issued your API key."
+        else:
+            hint = "Run Test Grok connection. If it passes, try generating again with a shorter syllabus."
+        return f"xAI rejected the request (HTTP {status}). {hint}"
+    return f"xAI rejected the request (HTTP {status}). Check the configured model and try again."
+
+
 def generate_text(api_key, prompt, *, json_output=False, retry=False):
     payload = {"model": XAI_MODEL, "input": prompt, "store": False}
     if json_output:
@@ -51,7 +71,7 @@ def generate_text(api_key, prompt, *, json_output=False, retry=False):
         if status >= 500:
             raise GrokError("Grok is temporarily unavailable. Try again shortly.")
         if not response.is_success:
-            raise GrokError("Grok rejected the request. Check the configured model and try again.")
+            raise GrokError(_request_rejection(response))
         break
 
     try:
