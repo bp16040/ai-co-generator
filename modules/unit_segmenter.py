@@ -2,8 +2,9 @@ import re
 
 
 _HEADING = re.compile(
-    r"(?im)^\s*(?:UNIT|MODULE)\s*[-:.\u2013]?\s*"
-    r"(I{1,3}|IV|V|[1-9])\s*(?:[-:.\u2013]\s*)?([^\n]*)$"
+    r"(?im)^[ \t]*(?:UNIT|MODULE)[ \t]*[-:.–—]?[ \t]*"
+    r"(VIII|VII|III|VI|IV|IX|II|X|V|I|[0-9]+)\b"
+    r"[ \t]*(?:[-:.–—|][ \t]*)?([^\n]*)$"
 )
 
 
@@ -21,9 +22,13 @@ def detect_units(raw_text: str) -> list:
 
         start = match.end()
         end = matches[index + 1].start() if index + 1 < len(matches) else len(raw_text)
-        title_suffix = match.group(2).strip()
+        title_suffix, separator, inline_content = match.group(2).partition("|")
+        title_suffix = title_suffix.strip()
         title = f"Unit {number}" + (f": {title_suffix}" if title_suffix else "")
-        found[number] = {"title": title, "content": raw_text[start:end].strip()}
+        body = re.sub(r"(?m)^\[Page \d+\][ \t]*$", "", raw_text[start:end]).strip()
+        if separator and inline_content.strip():
+            body = "\n".join(part for part in (inline_content.strip(), body) if part)
+        found[number] = {"title": title, "content": body}
 
     return [
         found.get(n, {"title": f"Unit {n}", "content": ""})
