@@ -1,7 +1,10 @@
 
 import os
+from functools import lru_cache
 
 import streamlit as st
+from google import genai
+from google.genai import types
 from dotenv import load_dotenv
 
 load_dotenv()
@@ -18,7 +21,13 @@ def get_setting(name, default=""):
     return os.getenv(name, default)
 
 
-XAI_MODEL = get_setting("XAI_MODEL").strip() or "grok-4.7"
+GEMINI_MODEL = get_setting(
+    "GEMINI_MODEL", "gemini-3.8-flash"
+)
+
+GEMINI_EMBEDDING_MODEL = get_setting(
+    "GEMINI_EMBEDDING_MODEL", "gemini-embedding-001"
+)
 
 MAX_CHARS_PER_UNIT_CHUNK = int(
     get_setting("MAX_CHARS_PER_UNIT_CHUNK", "1800")
@@ -27,3 +36,14 @@ MAX_CHARS_PER_UNIT_CHUNK = int(
 SESSION_TTL_MINUTES = int(
     get_setting("SESSION_TTL_MINUTES", "60")
 )
+
+
+@lru_cache(maxsize=1)
+def get_gemini_client():
+
+    api_key = get_setting("GEMINI_API_KEY").strip()
+
+    if not api_key or api_key == "replace_with_your_api_key":
+        return None
+
+    return genai.Client(api_key=api_key, http_options=types.HttpOptions(timeout=20000))
