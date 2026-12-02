@@ -2,6 +2,7 @@ import json
 import re
 
 from modules.gemini import GeminiError, generate_text, require_client
+from modules.quality_checker import OUTCOME_PREFIX, outcome_body
 
 
 def _decode_json(text: str) -> dict:
@@ -54,7 +55,7 @@ Return ONLY valid JSON in this structure:
   "course_outcomes": [
     {{
       "co_id": "CO1",
-      "statement": "A single measurable outcome beginning with an action verb.",
+      "statement": "{OUTCOME_PREFIX} identify key concepts in Unit 1.",
       "bt_level": "BT1",
       "bt_category": "Remember",
       "action_verb": "Identify",
@@ -66,11 +67,14 @@ Return ONLY valid JSON in this structure:
 Academic requirements:
 - Exactly five outcomes, labelled CO1 through CO5.
 - Each outcome describes one assessable student capability.
-- Begin each statement with an appropriate measurable action verb.
+- Begin every statement with the exact phrase "{OUTCOME_PREFIX}".
+- Follow that phrase immediately with a measurable action verb in its base form.
+- Set action_verb to the verb immediately after the opening phrase.
 - Use revised Bloom levels BT1 to BT6 with these categories:
   BT1 Remember, BT2 Understand, BT3 Apply, BT4 Analyse, BT5 Evaluate, BT6 Create.
 - Map each CO to one or more actual syllabus units using integers 1, 2 and 3 only.
-- Ensure all three units receive appropriate coverage.
+- Map at least one BT3 (Apply) or BT4 (Analyse) outcome to each of the three units.
+- Choose Bloom levels that fit the syllabus and the action verb. Use varied levels where academically appropriate.
 - Avoid repetitive or near-identical outcomes.
 - Use language suitable for formal university curriculum documentation.
 - Return JSON only, without markdown fences or explanatory text.
@@ -93,6 +97,12 @@ Academic requirements:
     for index, outcome in enumerate(outcomes, start=1):
         if not isinstance(outcome, dict):
             raise GeminiError(f"CO{index} was returned in an invalid format.")
+        raw_statement = outcome.get("statement")
+        body = outcome_body(raw_statement) if isinstance(raw_statement, str) else ""
+        if not body:
+            raise GeminiError(f"CO{index} has no assessable statement. Please try again.")
+        verb, *remainder = body.split(maxsplit=1)
+        statement = " ".join([OUTCOME_PREFIX, verb.lower(), *remainder])
         level = str(outcome.get("bt_level", "BT2")).upper()
         if level not in categories:
             level = "BT2"
@@ -101,7 +111,7 @@ Academic requirements:
             mapped = [mapped]
         cleaned.append({
             "co_id": f"CO{index}",
-            "statement": str(outcome.get("statement", "")).strip(),
+            "statement": statement,
             "bt_level": level,
             "bt_category": categories[level],
             "action_verb": str(outcome.get("action_verb", "")).strip(),
