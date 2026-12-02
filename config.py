@@ -4,6 +4,7 @@ from functools import lru_cache
 
 import streamlit as st
 from google import genai
+from google.genai import types
 from dotenv import load_dotenv
 
 load_dotenv()
@@ -40,9 +41,9 @@ SESSION_TTL_MINUTES = int(
 @lru_cache(maxsize=1)
 def get_gemini_client():
 
-    api_key = get_setting("GEMINI_API_KEY")
+    api_key = get_setting("GEMINI_API_KEY").strip()
 
     if not api_key or api_key == "replace_with_your_api_key":
         return None
 
-    return genai.Client(api_key=api_key)
+    return genai.Client(api_key=api_key, http_options=types.HttpOptions(timeout=20000))

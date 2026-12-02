@@ -2,6 +2,7 @@ from io import BytesIO
 from pathlib import Path
 
 from docx import Document
+from docx.text.paragraph import Paragraph
 from pypdf import PdfReader
 
 
@@ -20,9 +21,13 @@ def extract_document(file_bytes: bytes, filename: str) -> str:
 
     if suffix == ".docx":
         document = Document(BytesIO(file_bytes))
-        lines = [p.text.strip() for p in document.paragraphs if p.text.strip()]
-        for table in document.tables:
-            for row in table.rows:
+        lines = []
+        for block in document.iter_inner_content():
+            if isinstance(block, Paragraph):
+                if block.text.strip():
+                    lines.append(block.text.strip())
+                continue
+            for row in block.rows:
                 values = [cell.text.strip() for cell in row.cells]
                 if any(values):
                     lines.append(" | ".join(values))

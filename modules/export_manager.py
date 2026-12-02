@@ -3,6 +3,7 @@ from xml.sax.saxutils import escape
 
 from docx import Document
 from openpyxl import Workbook
+from openpyxl.styles import Alignment
 from reportlab.lib import colors
 from reportlab.lib.pagesizes import A4, landscape
 from reportlab.lib.styles import getSampleStyleSheet
@@ -28,7 +29,7 @@ def make_docx(metadata: dict, result: dict, validation: dict) -> bytes:
     doc = Document()
     doc.add_heading("Course Outcomes", 0)
     fields = [
-        ("Programme", "programme"), ("Subject", "subject"),
+        ("Subject", "subject"),
         ("Course Code", "course_code"), ("Semester", "semester"),
         ("Academic Year / Batch", "academic_year"),
     ]
@@ -68,24 +69,30 @@ def make_xlsx(metadata: dict, result: dict, validation: dict) -> bytes:
     sheet = workbook.active
     sheet.title = "Course Outcomes"
     for label, key in [
-        ("Programme", "programme"), ("Subject", "subject"),
+        ("Subject", "subject"),
         ("Course Code", "course_code"), ("Semester", "semester"),
         ("Academic Year / Batch", "academic_year"),
     ]:
-        sheet.append([label, metadata.get(key, "")])
+        sheet.append([label, str(metadata.get(key) or "")])
+        sheet.cell(row=sheet.max_row, column=2).data_type = "s"
 
     sheet.append([])
     sheet.append(["CO", "Outcome Statement", "BT Level", "BT Category", "Action Verb", "Mapped Units"])
+    header_row = sheet.max_row
     for row in _outcome_rows(result):
         sheet.append(row)
 
-    sheet.freeze_panes = "A8"
-    sheet.auto_filter.ref = f"A7:F{max(7, sheet.max_row)}"
+    first_outcome_row = header_row + 1
+    sheet.freeze_panes = f"A{first_outcome_row}"
+    sheet.auto_filter.ref = f"A{header_row}:F{sheet.max_row}"
     for column, width in zip("ABCDEF", [12, 85, 14, 18, 20, 18]):
         sheet.column_dimensions[column].width = width
-    for row in sheet.iter_rows(min_row=8):
-        for cell in row:
-            cell.alignment = cell.alignment.copy(wrap_text=True, vertical="top")
+    if sheet.max_row >= first_outcome_row:
+        alignment = Alignment(wrap_text=True, vertical="top")
+        for row in sheet.iter_rows(min_row=first_outcome_row):
+            for cell in row:
+                cell.data_type = "s"
+                cell.alignment = alignment
 
     validation_sheet = workbook.create_sheet("Validation")
     validation_sheet.append(["Check", "Status"])
@@ -115,7 +122,7 @@ def make_pdf(metadata: dict, result: dict, validation: dict) -> bytes:
     story = [Paragraph("Course Outcomes", styles["Title"]), Spacer(1, 5 * mm)]
 
     for label, key in [
-        ("Programme", "programme"), ("Subject", "subject"),
+        ("Subject", "subject"),
         ("Course Code", "course_code"), ("Semester", "semester"),
         ("Academic Year / Batch", "academic_year"),
     ]:

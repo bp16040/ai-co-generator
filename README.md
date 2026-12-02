@@ -29,32 +29,18 @@ The app normally opens at http://localhost:8501.
 
 ## 3. User workflow
 
-1. Upload one PDF or DOCX syllabus.
-2. The app extracts text and asks Gemini to identify metadata.
-3. Verify/edit programme, subject, course code, semester and other available fields.
-4. Verify/edit the three unit titles and content.
-5. Confirm and generate five COs.
-6. Review BT levels, CO–Unit mapping and automated validation.
-7. Download Word, Excel and PDF reports.
-
-Programme dropdown:
-- MBA SHR
-- MBA DSAI
-- MBA BA
-- MBA LSCM
-- MBA AI for Business
-- MBA Healthcare
-- MBA Fintech
-- MBA
-- BFSI
-- Other / enter manually
+1. Use **Test Gemini connection** in the sidebar to check the configured generation and embedding models.
+2. Upload one PDF or DOCX syllabus and select **Extract syllabus details**.
+3. Review or edit the subject name and optional course code. The app reads labelled metadata locally and uses Gemini to fill gaps when available.
+4. Review or edit the titles and content for all three units.
+5. Generate five COs, review Bloom levels, CO–Unit mapping and automated validation, and download Word, Excel or PDF.
 
 ## 4. Privacy and session isolation
 
 - The app does not maintain a shared vector database.
 - Each generation uses an in-memory index created from the current verified syllabus.
-- The index is discarded after generation.
-- "Start a new session" clears application session state and generates a new session ID.
+- The index is discarded after generation. Each distinct upload has its own draft and result in the browser session. Re-upload the same filename and contents to resume that draft.
+- "Start a new session" clears all uploads, drafts, and results for the current browser session.
 - The app does not intentionally save uploaded documents or embeddings to disk.
 
 Important: this is a development prototype, not yet a production security certification. Streamlit session state and server memory are not a substitute for a formally tested multi-tenant isolation and retention design. For cloud deployment, add authentication, request limits, server-side session TTL cleanup, encrypted transport, secrets management, logging controls, and security testing. Avoid uploading confidential or personally identifiable data until the deployment has been reviewed.
@@ -91,7 +77,7 @@ This project is a browser-based web app. To publish it:
 
 ```toml
 GEMINI_API_KEY = "your_new_rotated_key"
-GEMINI_MODEL = "gemini-2.5-flash"
+GEMINI_MODEL = "gemini-3.8-flash"
 GEMINI_EMBEDDING_MODEL = "gemini-embedding-001"
 ```
 

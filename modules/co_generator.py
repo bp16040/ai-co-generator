@@ -1,8 +1,7 @@
 import json
 import re
-import time
 
-from config import GEMINI_MODEL, get_gemini_client
+from modules.gemini import GeminiError, generate_text, require_client
 
 
 def _decode_json(text: str) -> dict:
@@ -14,44 +13,11 @@ def _decode_json(text: str) -> dict:
     return json.loads(text[start:end + 1])
 
 
-def _generate_with_retry(client, prompt: str, max_attempts: int = 4):
-    """Retry temporary Gemini overload/rate-limit errors with exponential backoff."""
-    delays = [3, 8, 15]
-    for attempt in range(max_attempts):
-        try:
-            return client.models.generate_content(model=GEMINI_MODEL, contents=prompt)
-        except Exception as exc:
-            message = str(exc).lower()
-            retryable = any(token in message for token in (
-                "503", "unavailable", "high demand", "429",
-                "resource_exhausted", "rate limit", "500", "502", "504",
-            ))
-            if not retryable or attempt >= max_attempts - 1:
-                if retryable:
-                    raise RuntimeError(
-                        "Gemini is temporarily busy or rate-limited. "
-                        "Please wait briefly and try again. "
-                        f"Last API response: {exc}"
-                    ) from exc
-                raise
-            time.sleep(delays[attempt])
-
-
 def generate_cos(metadata: dict, units: list, rag) -> dict:
-    """Generate five syllabus-grounded Course Outcomes for the selected programme."""
-    client = get_gemini_client()
-    if client is None:
-        raise RuntimeError(
-            "Gemini API key is not configured. Add GEMINI_API_KEY under "
-            "Streamlit app settings > Secrets."
-        )
-
-    missing = [
-        key for key in ("programme", "subject")
-        if not str(metadata.get(key, "")).strip()
-    ]
-    if missing:
-        raise ValueError("Missing required course information: " + ", ".join(missing))
+    """Generate five syllabus-grounded Course Outcomes for the subject."""
+    if not str(metadata.get("subject", "")).strip():
+        raise ValueError("Enter a subject name.")
+    client = rag.client or require_client()
 
     unit_text = "\n\n".join(
         f"{unit.get('title', '')}\n{unit.get('content', '')}" for unit in units
@@ -67,18 +33,15 @@ def generate_cos(metadata: dict, units: list, rag) -> dict:
 
     prompt = f"""
 You are an academic curriculum specialist. Generate exactly FIVE measurable Course
-Outcomes for the selected programme and subject. Treat the verified syllabus as the
+Outcomes for the verified subject. Treat the verified syllabus as the
 authoritative source for course content. Do not add topics, tools, methods or knowledge
 that are not supported by the syllabus.
 
-SELECTED PROGRAMME:
-{metadata.get("programme", "")}
-
-SUBJECT / COURSE NAME EXTRACTED FROM THE FILE:
+SUBJECT NAME:
 {metadata.get("subject", "")}
 
-COURSE CODE EXTRACTED FROM THE FILE:
-{metadata.get("course_code", "") or "Not identified in the source file"}
+OPTIONAL COURSE CODE:
+{metadata.get("course_code", "") or "Not provided"}
 
 VERIFIED SYLLABUS:
 {unit_text[:22000]}
@@ -112,17 +75,15 @@ Academic requirements:
 - Use language suitable for formal university curriculum documentation.
 - Return JSON only, without markdown fences or explanatory text.
 """
-    response = _generate_with_retry(client, prompt)
+    response = generate_text(client, prompt, json_output=True, retry=True)
     try:
-        result = _decode_json(response.text)
-    except Exception as exc:
-        raise RuntimeError(
-            f"Gemini returned a response that could not be read as JSON. Please retry. ({exc})"
-        ) from exc
+        result = _decode_json(response)
+    except ValueError:
+        raise GeminiError("Gemini returned invalid JSON. Please try again.") from None
 
     outcomes = result.get("course_outcomes")
     if not isinstance(outcomes, list) or len(outcomes) != 5:
-        raise RuntimeError("Gemini did not return exactly five Course Outcomes. Please try again.")
+        raise GeminiError("Gemini did not return exactly five Course Outcomes. Please try again.")
 
     categories = {
         "BT1": "Remember", "BT2": "Understand", "BT3": "Apply",
@@ -131,7 +92,7 @@ Academic requirements:
     cleaned = []
     for index, outcome in enumerate(outcomes, start=1):
         if not isinstance(outcome, dict):
-            raise RuntimeError(f"CO{index} was returned in an invalid format.")
+            raise GeminiError(f"CO{index} was returned in an invalid format.")
         level = str(outcome.get("bt_level", "BT2")).upper()
         if level not in categories:
             level = "BT2"
@@ -146,7 +107,7 @@ Academic requirements:
             "action_verb": str(outcome.get("action_verb", "")).strip(),
             "mapped_units": sorted({
                 int(value) for value in mapped
-                if str(value).isdigit() and int(value) in (1, 2, 3)
+                if str(value) in ("1", "2", "3")
             }),
         })
     return {"course_outcomes": cleaned}

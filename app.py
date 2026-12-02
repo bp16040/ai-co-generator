@@ -1,8 +1,10 @@
+import hashlib
 import uuid
 
 import pandas as pd
 import streamlit as st
 
+from modules.gemini import GeminiError, require_client, test_connection
 from modules.document_parser import extract_document
 from modules.metadata_extractor import extract_metadata
 from modules.unit_segmenter import detect_units
@@ -13,165 +15,126 @@ from modules.export_manager import make_docx, make_xlsx, make_pdf
 from modules.session_manager import clear_session
 
 
-PROGRAMMES = [
-    "MBA SHR", "MBA DSAI", "MBA BA", "MBA LSCM",
-    "MBA AI for Business", "MBA Healthcare", "MBA Fintech", "MBA", "BFSI",
-]
-
 st.set_page_config(page_title="AI Course Outcome Generator", page_icon="🎓", layout="wide")
-
-if "session_id" not in st.session_state:
-    st.session_state.session_id = str(uuid.uuid4())
-if "result" not in st.session_state:
-    st.session_state.result = None
-
+sessions = st.session_state.setdefault("subjects", {})
 st.title("AI Course Outcome Generator")
-st.caption("Upload a syllabus, select the programme, and generate five syllabus-grounded Course Outcomes.")
+st.caption("Upload a syllabus, review its details, and generate five syllabus-grounded Course Outcomes.")
 
 with st.sidebar:
+    if st.button("Test Gemini connection", use_container_width=True):
+        with st.spinner("Checking Gemini..."):
+            try:
+                test_connection()
+            except GeminiError as exc:
+                st.error(str(exc))
+            else:
+                st.success("Gemini generation and embeddings are available.")
     if st.button("Start a new session", use_container_width=True):
+        uploader_version = st.session_state.get("uploader_version", 0) + 1
         clear_session(st.session_state)
+        st.session_state.uploader_version = uploader_version
         st.rerun()
 
 uploaded = st.file_uploader(
     "Upload subject syllabus (PDF or DOCX)",
     type=["pdf", "docx"],
-    accept_multiple_files=False,
+    key=f"syllabus_{st.session_state.get('uploader_version', 0)}",
 )
-
+current = None
 if uploaded is not None:
-    if st.button("Extract syllabus details", type="primary"):
+    file_bytes = uploaded.getvalue()
+    upload_id = (uploaded.name, hashlib.sha256(file_bytes).hexdigest())
+    current = sessions.get(upload_id)
+    if current is None and st.button("Extract syllabus details", type="primary"):
         try:
             with st.spinner("Reading the syllabus and extracting course details..."):
-                raw_text = extract_document(uploaded.getvalue(), uploaded.name)
-                if len(raw_text.strip()) < 80:
-                    st.error(
-                        "Very little text could be extracted. This may be a scanned PDF. "
-                        "Please upload a text-based PDF/DOCX or an OCR-processed file."
-                    )
+                raw_text = extract_document(file_bytes, uploaded.name)
+                if not raw_text.strip():
+                    st.error("No selectable syllabus text was found. Use a text-based or OCR-processed file.")
                     st.stop()
-
                 metadata = extract_metadata(raw_text)
                 units = detect_units(raw_text)
+                draft = {
+                    "subject": metadata["subject"],
+                    "course_code": metadata["course_code"],
+                }
+                for number, unit in enumerate(units, start=1):
+                    draft[f"title_{number}"] = unit["title"]
+                    draft[f"content_{number}"] = unit["content"]
+                current = {"id": uuid.uuid4().hex, "draft": draft, "result": None}
+                sessions[upload_id] = current
+        except Exception:
+            st.error("Syllabus extraction failed. Check that the file opens and is not password-protected.")
 
-                st.session_state.raw_text = raw_text
-                st.session_state.filename = uploaded.name
-                st.session_state.metadata = metadata
-                st.session_state.units = units
-                st.session_state.result = None
-                st.session_state.pop("final_metadata", None)
-                st.session_state.pop("final_units", None)
-                st.session_state.pop("validation", None)
+if current is not None:
+    draft = current["draft"]
 
-        except Exception as exc:
-            st.error(f"Syllabus extraction failed: {exc}")
-            st.stop()
+    def edit(widget, label, field, **kwargs):
+        key = f"{current['id']}_{field}"
 
-if "metadata" in st.session_state and "units" in st.session_state:
-    md = st.session_state.metadata
+        def save():
+            draft[field] = st.session_state[key]
 
-    st.subheader("Course details extracted from the syllabus")
-    subject = str(md.get("subject", "")).strip()
-    course_code = str(md.get("course_code", "")).strip()
+        if key not in st.session_state:
+            st.session_state[key] = draft[field]
+        return widget(label, key=key, on_change=save, **kwargs).strip()
 
+    st.subheader("Course details")
     detail_col1, detail_col2 = st.columns(2)
     with detail_col1:
-        st.text_input(
-            "Subject / Course name",
-            value=subject or "Not identified in the file",
-            disabled=True,
-        )
+        subject = edit(st.text_input, "Subject name", "subject")
     with detail_col2:
-        st.text_input(
-            "Course code",
-            value=course_code or "Not identified in the file",
-            disabled=True,
-        )
+        course_code = edit(st.text_input, "Course code (optional)", "course_code")
 
-    if not subject:
-        st.warning(
-            "The subject/course name could not be identified in the uploaded file. "
-            "Please check that the syllabus clearly states the course or subject name."
-        )
-    if not course_code:
-        st.info(
-            "No course code was detected in the file. Generation can continue; "
-            "the course code will remain blank in the exported reports."
-        )
-
-    detected_programme = str(md.get("programme", "")).strip()
-    default_index = PROGRAMMES.index(detected_programme) + 1 if detected_programme in PROGRAMMES else 0
-    programme = st.selectbox(
-        "Select programme name",
-        options=["Select programme"] + PROGRAMMES,
-        index=default_index,
-    )
-
-    st.subheader("Syllabus units detected")
+    st.subheader("Syllabus units")
     edited_units = []
-    for i, unit in enumerate(st.session_state.units[:3]):
-        title = str(unit.get("title", f"Unit {i + 1}"))
-        content = str(unit.get("content", "")).strip()
-        with st.expander(title, expanded=False):
-            if content:
-                st.write(content)
-            else:
-                st.warning(
-                    f"No content was detected for Unit {i + 1}. "
-                    "Please upload a syllabus with clearly labelled unit sections."
-                )
+    for number in range(1, 4):
+        with st.expander(f"Unit {number}", expanded=True):
+            title = edit(st.text_input, f"Unit {number} title", f"title_{number}")
+            content = edit(st.text_area, f"Unit {number} content", f"content_{number}", height=130)
         edited_units.append({
-            "unit_number": i + 1,
-            "title": title,
+            "unit_number": number,
+            "title": title or f"Unit {number}",
             "content": content,
         })
 
+    generation_metadata = {"subject": subject, "course_code": course_code}
     if st.button("Generate 5 Course Outcomes", type="primary", use_container_width=True):
-        if programme == "Select programme":
-            st.error("Please select the programme name.")
-        elif not subject:
-            st.error(
-                "The subject/course name is missing from the uploaded syllabus. "
-                "Please upload a file that clearly identifies the subject name."
-            )
-        elif len(edited_units) != 3 or any(not unit["content"] for unit in edited_units):
-            st.error(
-                "All three syllabus units must be detected before generating outcomes. "
-                "Please check the uploaded file and its unit headings."
-            )
+        if not subject:
+            st.error("Enter a subject name.")
+        elif any(not unit["content"] for unit in edited_units):
+            st.error("Enter syllabus content for all three units.")
         else:
             try:
-                generation_metadata = {
-                    "programme": programme,
-                    "subject": subject,
-                    "course_code": course_code,
-                }
-                with st.spinner("Building the temporary syllabus index and generating Course Outcomes..."):
-                    rag = SessionRAG(st.session_state.session_id)
+                with st.spinner("Building the syllabus index and generating Course Outcomes..."):
+                    client = require_client()
+                    rag = SessionRAG(current["id"], client)
                     try:
                         rag.build(edited_units)
                         generated = generate_cos(generation_metadata, edited_units, rag)
                     finally:
                         rag.close()
+                current["result"] = {
+                    "outcomes": generated,
+                    "metadata": generation_metadata,
+                    "units": edited_units,
+                    "validation": validate_output(generated, edited_units),
+                }
+            except (GeminiError, ValueError) as exc:
+                st.error(str(exc))
 
-                st.session_state.result = generated
-                st.session_state.final_metadata = generation_metadata
-                st.session_state.final_units = edited_units
-                st.session_state.validation = validate_output(generated, edited_units)
-
-            except Exception as exc:
-                st.error(f"Course Outcome generation failed: {exc}")
-
-if st.session_state.result:
+saved = current["result"] if current else None
+if saved:
     st.divider()
     st.subheader("Generated Course Outcomes")
-    result = st.session_state.result
-    final_metadata = st.session_state.final_metadata
+    result = saved["outcomes"]
+    final_metadata = saved["metadata"]
+    if final_metadata != generation_metadata or saved["units"] != edited_units:
+        st.info("These outcomes and downloads use your last generated version. Generate again to apply your edits.")
 
     st.write(
-        f"**Programme:** {final_metadata['programme']}  |  "
         f"**Subject:** {final_metadata['subject']}  |  "
-        f"**Course code:** {final_metadata.get('course_code') or 'Not available'}"
+        f"**Course code:** {final_metadata['course_code'] or 'Not provided'}"
     )
 
     for co in result.get("course_outcomes", []):
@@ -196,7 +159,7 @@ if st.session_state.result:
     st.dataframe(pd.DataFrame(rows), use_container_width=True, hide_index=True)
 
     st.subheader("Automated validation")
-    validation = st.session_state.validation
+    validation = saved["validation"]
     if validation["passed"]:
         st.success("All hard validation checks passed.")
     else:
@@ -210,7 +173,7 @@ if st.session_state.result:
                 st.write("• " + warning)
 
     st.subheader("Download outputs")
-    meta = st.session_state.final_metadata
+    meta = final_metadata
     col1, col2, col3 = st.columns(3)
     with col1:
         st.download_button(

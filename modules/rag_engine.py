@@ -7,9 +7,9 @@ from config import GEMINI_EMBEDDING_MODEL, MAX_CHARS_PER_UNIT_CHUNK, get_gemini_
 class SessionRAG:
     """Temporary in-memory retrieval index scoped to one Streamlit session."""
 
-    def __init__(self, session_id: str):
+    def __init__(self, session_id: str, client=None):
         self.session_id = session_id
-        self.client = get_gemini_client()
+        self.client = client if client is not None else get_gemini_client()
         self.chunks = []
         self.vectors = []
 
@@ -35,7 +35,6 @@ class SessionRAG:
 
     def build(self, units: list):
         self.close()
-        self.chunks = []
         for unit in units:
             self.chunks.extend(self._split_text(
                 unit.get("content", ""),
@@ -91,4 +90,5 @@ class SessionRAG:
         return [item[1] for item in sorted(scored, key=lambda x: x[0], reverse=True)[:top_k]]
 
     def close(self):
+        self.chunks = []
         self.vectors = []
