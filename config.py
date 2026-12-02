@@ -21,9 +21,9 @@ def get_setting(name, default=""):
     return os.getenv(name, default)
 
 
-GEMINI_MODEL = get_setting(
-    "GEMINI_MODEL", "gemini-3.8-flash"
-)
+GEMINI_MODEL = get_setting("GEMINI_MODEL").strip() or "gemini-3.8-flash"
+_default_fallback = "gemini-3.5-flash-lite" if GEMINI_MODEL != "gemini-3.5-flash-lite" else "gemini-3.8-flash"
+GEMINI_FALLBACK_MODEL = get_setting("GEMINI_FALLBACK_MODEL", _default_fallback).strip()
 
 GEMINI_EMBEDDING_MODEL = get_setting(
     "GEMINI_EMBEDDING_MODEL", "gemini-embedding-001"

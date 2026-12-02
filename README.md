@@ -29,7 +29,7 @@ The app normally opens at http://localhost:8501.
 
 ## 3. User workflow
 
-1. Use **Test Gemini connection** in the sidebar to check the configured generation and embedding models.
+1. Use **Test Gemini connection** in the sidebar to check generation and embeddings separately. If the primary generation model returns a server error, the app tries the alternate Flash model. Set `GEMINI_FALLBACK_MODEL` to override it. Syllabus retrieval uses keyword matching when embeddings are unavailable.
 2. Upload one PDF or DOCX syllabus and select **Extract syllabus details**.
 3. Review or edit the subject name and optional course code. The app reads labelled metadata locally and uses Gemini to fill gaps when available.
 4. Review or edit the titles and content for all three units.
