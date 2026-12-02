@@ -33,7 +33,7 @@ The app normally opens at http://localhost:8501.
 2. Upload one PDF or DOCX syllabus and select **Extract syllabus details**.
 3. Review or edit the subject name and optional course code. The app reads labelled metadata locally and uses Gemini to fill gaps when available.
 4. Review or edit the titles and content for all three units.
-5. Generate five COs, review Bloom levels, CO–Unit mapping and automated validation, and download Word, Excel or PDF.
+5. Generate five COs, review Bloom levels, CO–Unit mapping and automated validation, and download Word, Excel or PDF. Every CO begins with “Students will be able to” followed by a measurable action verb.
 
 ## 4. Privacy and session isolation
 

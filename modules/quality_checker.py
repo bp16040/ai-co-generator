@@ -2,10 +2,19 @@ import re
 from difflib import SequenceMatcher
 
 
+OUTCOME_PREFIX = "Students will be able to"
+_PREFIX_WORDS = r"\s+".join(OUTCOME_PREFIX.split())
+_PREFIX_PATTERN = re.compile(rf"^(?:{_PREFIX_WORDS}\b[\s:–—-]*)+", re.IGNORECASE)
+
 _BT_CATEGORIES = {
     "BT1": "Remember", "BT2": "Understand", "BT3": "Apply",
     "BT4": "Analyse", "BT5": "Evaluate", "BT6": "Create",
 }
+
+
+def outcome_body(statement: str) -> str:
+    """Remove the shared opening phrase before formatting or comparing outcomes."""
+    return _PREFIX_PATTERN.sub("", statement.strip()).strip()
 
 
 def validate_output(result: dict, units: list) -> dict:
@@ -18,7 +27,7 @@ def validate_output(result: dict, units: list) -> dict:
         "message": f"Exactly five Course Outcomes generated ({len(outcomes)} found).",
     })
     checks.append({
-        "passed": len(outcomes) == 5 and all(str(x.get("statement", "")).strip() for x in outcomes),
+        "passed": len(outcomes) == 5 and all(outcome_body(str(x.get("statement") or "")) for x in outcomes),
         "message": "Every CO has a non-empty outcome statement.",
     })
     checks.append({
@@ -52,16 +61,14 @@ def validate_output(result: dict, units: list) -> dict:
         "message": "All three syllabus units are represented in the CO–Unit mapping.",
     })
 
-    for index, co in enumerate(outcomes):
-        statement = str(co.get("statement", ""))
+    bodies = [outcome_body(str(co.get("statement") or "")).lower() for co in outcomes]
+    for index, (co, statement) in enumerate(zip(outcomes, bodies)):
         if len(re.findall(r"\b[\w'-]+\b", statement)) < 8:
             warnings.append(
                 f"{co.get('co_id')}: the statement is very short; review its specificity and measurability."
             )
-        for other in outcomes[index + 1:]:
-            similarity = SequenceMatcher(
-                None, statement.lower(), str(other.get("statement", "")).lower()
-            ).ratio()
+        for other, other_body in zip(outcomes[index + 1:], bodies[index + 1:]):
+            similarity = SequenceMatcher(None, statement, other_body).ratio()
             if similarity >= 0.78:
                 warnings.append(
                     f"{co.get('co_id')} and {other.get('co_id')} may be too similar "
