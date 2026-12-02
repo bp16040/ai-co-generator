@@ -24,11 +24,15 @@ with st.sidebar:
     if st.button("Test Gemini connection", use_container_width=True):
         with st.spinner("Checking Gemini..."):
             try:
-                test_connection()
+                embedding_warning = test_connection()
             except GeminiError as exc:
                 st.error(str(exc))
             else:
-                st.success("Gemini generation and embeddings are available.")
+                st.success("Gemini generation is available.")
+                if embedding_warning:
+                    st.warning(f"{embedding_warning} Syllabus retrieval can use keyword matching.")
+                else:
+                    st.success("Gemini embeddings are available.")
     if st.button("Start a new session", use_container_width=True):
         uploader_version = st.session_state.get("uploader_version", 0) + 1
         clear_session(st.session_state)

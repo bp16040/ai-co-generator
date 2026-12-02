@@ -3,7 +3,7 @@ import time
 import httpx
 from google.genai import errors, types
 
-from config import GEMINI_EMBEDDING_MODEL, GEMINI_MODEL, get_gemini_client
+from config import GEMINI_EMBEDDING_MODEL, GEMINI_FALLBACK_MODEL, GEMINI_MODEL, get_gemini_client
 
 _TIMEOUT_ERRORS = (httpx.TimeoutException,)
 _NETWORK_ERRORS = (httpx.RequestError,)
@@ -18,6 +18,10 @@ else:
 
 class GeminiError(RuntimeError):
     """A user-facing error that does not contain raw API diagnostics."""
+
+
+class GeminiUnavailable(GeminiError):
+    """A Gemini API server failure that may recover on a different model."""
 
 
 def require_client():
@@ -48,7 +52,9 @@ def _call(operation, model_role, retry=False):
             elif code == 429:
                 message = "Gemini quota or rate limit reached. Check your project quota or try again later."
             elif code and code >= 500:
-                message = "Gemini is temporarily unavailable. Try again shortly."
+                raise GeminiUnavailable(
+                    f"Gemini {model_role} is temporarily unavailable (HTTP {code}). Try again shortly."
+                ) from None
             else:
                 message = "Gemini could not complete the request. Check the configured model and try again."
         except _TIMEOUT_ERRORS:
@@ -62,11 +68,23 @@ def _call(operation, model_role, retry=False):
 
 def generate_text(client, prompt, *, json_output=False, retry=False):
     config = types.GenerateContentConfig(response_mime_type="application/json") if json_output else None
-    response = _call(
-        lambda: client.models.generate_content(model=GEMINI_MODEL, contents=prompt, config=config),
-        "generation",
-        retry=retry,
-    )
+    def generate(model, retry=False):
+        return _call(
+            lambda: client.models.generate_content(model=model, contents=prompt, config=config),
+            "generation",
+            retry=retry,
+        )
+
+    try:
+        response = generate(GEMINI_MODEL, retry=retry)
+    except GeminiUnavailable:
+        if not GEMINI_FALLBACK_MODEL or GEMINI_FALLBACK_MODEL == GEMINI_MODEL:
+            raise
+        try:
+            response = generate(GEMINI_FALLBACK_MODEL)
+        except GeminiError as exc:
+            raise GeminiError(f"The primary Gemini model is temporarily unavailable. Fallback failed. {exc}") from None
+
     try:
         text = (response.text or "").strip()
     except Exception:
@@ -79,9 +97,13 @@ def generate_text(client, prompt, *, json_output=False, retry=False):
 def test_connection():
     client = require_client()
     generate_text(client, "Reply with OK.")
-    response = _call(
-        lambda: client.models.embed_content(model=GEMINI_EMBEDDING_MODEL, contents="Connection test"),
-        "embedding",
-    )
-    if not response.embeddings or not response.embeddings[0].values:
-        raise GeminiError("Gemini generation responded, but the embedding model returned no vector.")
+    try:
+        response = _call(
+            lambda: client.models.embed_content(model=GEMINI_EMBEDDING_MODEL, contents="Connection test"),
+            "embedding",
+        )
+        if not response.embeddings or not response.embeddings[0].values:
+            return "The embedding model returned no vector."
+    except GeminiError as exc:
+        return str(exc)
+    return None
