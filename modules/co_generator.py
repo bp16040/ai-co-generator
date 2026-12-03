@@ -1,8 +1,9 @@
 import json
 import re
 
+from modules.bloom_taxonomy import BT_CATEGORIES, normalize_level, opening_action, taxonomy_prompt
 from modules.gemini import GeminiError, generate_text, require_client
-from modules.quality_checker import BT_CATEGORIES, OUTCOME_PREFIX, bloom_mapping_checks, outcome_body
+from modules.quality_checker import OUTCOME_PREFIX, bloom_mapping_checks, outcome_body
 
 
 def _decode_json(text: str) -> dict:
@@ -57,7 +58,7 @@ Return ONLY valid JSON in this structure:
       "co_id": "CO1",
       "statement": "{OUTCOME_PREFIX} explain the relationship between two syllabus concepts.",
       "bt_level": "BT2",
-      "bt_category": "Understand",
+      "bt_category": "{BT_CATEGORIES['BT2']}",
       "action_verb": "Explain",
       "mapped_units": [1]
     }}
@@ -70,9 +71,11 @@ Academic requirements:
 - Begin every statement with the exact phrase "{OUTCOME_PREFIX}".
 - Follow that phrase immediately with a measurable action verb in its base form.
 - Set action_verb to the verb immediately after the opening phrase.
-- Use revised Bloom levels BT1 to BT6 with these categories:
-  BT1 Remember, BT2 Understand, BT3 Apply, BT4 Analyse, BT5 Evaluate, BT6 Create.
-- Start CO1 at BT2 (Understand) or BT3 (Apply), as supported by the syllabus. Order CO1 to
+- Use one opening action from this revised Bloom vocabulary. For actions listed at multiple
+  levels, use the definition that fits the assessed task. Use the complete opening action
+  phrase in action_verb, including all words of an approved multiword action.
+{taxonomy_prompt()}
+- Start CO1 at BT2 or BT3, as supported by the syllabus. Order CO1 to
   CO5 from lower to higher cognitive demand. Allow ties where appropriate and make CO5
   higher than CO1. CO5 can end at BT4 when the syllabus supports that ceiling.
 - Assign one Bloom level per CO. If more than one level fits, keep the highest level
@@ -130,18 +133,16 @@ def _clean_outcomes(response: str) -> list:
             raise GeminiError(f"CO{index} has no assessable statement. Please try again.")
         verb, *remainder = body.split(maxsplit=1)
         statement = " ".join([OUTCOME_PREFIX, verb.lower(), *remainder])
-        levels = re.findall(r"\bBT\s*([1-6])\b", str(outcome.get("bt_level", "")), re.IGNORECASE)
-        if not levels:
-            raise GeminiError(f"CO{index} has no recognised Bloom level. Please try again.")
-        level = f"BT{max(levels)}"
+        action = opening_action(body)
+        level = normalize_level(action, outcome.get("bt_level"))
         mapped = outcome.get("mapped_units", [])
         if not isinstance(mapped, list):
             mapped = [mapped]
         cleaned.append({
             "statement": statement,
             "bt_level": level,
-            "bt_category": BT_CATEGORIES[level],
-            "action_verb": str(outcome.get("action_verb", "")).strip(),
+            "bt_category": BT_CATEGORIES.get(level, ""),
+            "action_verb": action.capitalize(),
             "mapped_units": sorted({
                 int(value) for value in mapped
                 if str(value) in ("1", "2", "3")

@@ -1,15 +1,12 @@
 import re
 from difflib import SequenceMatcher
 
+from modules.bloom_taxonomy import BT_CATEGORIES, normalize_level, opening_action
+
 
 OUTCOME_PREFIX = "Students will be able to"
 _PREFIX_WORDS = r"\s+".join(OUTCOME_PREFIX.split())
 _PREFIX_PATTERN = re.compile(rf"^(?:{_PREFIX_WORDS}\b[\s:–—-]*)+", re.IGNORECASE)
-
-BT_CATEGORIES = {
-    "BT1": "Remember", "BT2": "Understand", "BT3": "Apply",
-    "BT4": "Analyse", "BT5": "Evaluate", "BT6": "Create",
-}
 
 
 def outcome_body(statement: str) -> str:
@@ -30,6 +27,17 @@ def bloom_mapping_checks(outcomes: list) -> list:
         "passed": progressive,
         "message": "COs start at BT2 or BT3, never decrease, and end at a higher Bloom level.",
     }]
+    for outcome in outcomes:
+        action = opening_action(outcome_body(str(outcome.get("statement") or "")))
+        level = outcome.get("bt_level")
+        declared_action = " ".join(str(outcome.get("action_verb") or "").lower().split())
+        checks.append({
+            "passed": bool(level) and action == declared_action and normalize_level(action, level) == level,
+            "message": (
+                f"{outcome.get('co_id')}: The opening action and action_verb must agree "
+                "and match the Bloom level in the approved vocabulary."
+            ),
+        })
     for number in (1, 2, 3):
         mapped = [
             outcome for outcome in outcomes
