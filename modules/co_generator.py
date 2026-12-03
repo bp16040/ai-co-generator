@@ -2,7 +2,7 @@ import json
 import re
 
 from modules.gemini import GeminiError, generate_text, require_client
-from modules.quality_checker import OUTCOME_PREFIX, outcome_body
+from modules.quality_checker import BT_CATEGORIES, OUTCOME_PREFIX, bloom_mapping_checks, outcome_body
 
 
 def _decode_json(text: str) -> dict:
@@ -24,7 +24,7 @@ def generate_cos(metadata: dict, units: list, rag) -> dict:
         f"{unit.get('title', '')}\n{unit.get('content', '')}" for unit in units
     )
     retrieved = rag.retrieve(
-        "Key concepts, skills, methods and assessable learning tasks in the syllabus",
+        "Key concepts, skills, methods, final practical experiments, case studies, assignments and mini-projects in the syllabus",
         top_k=8,
     )
     retrieved_text = "\n\n".join(
@@ -55,10 +55,10 @@ Return ONLY valid JSON in this structure:
   "course_outcomes": [
     {{
       "co_id": "CO1",
-      "statement": "{OUTCOME_PREFIX} identify key concepts in Unit 1.",
-      "bt_level": "BT1",
-      "bt_category": "Remember",
-      "action_verb": "Identify",
+      "statement": "{OUTCOME_PREFIX} explain the relationship between two syllabus concepts.",
+      "bt_level": "BT2",
+      "bt_category": "Understand",
+      "action_verb": "Explain",
       "mapped_units": [1]
     }}
   ]
@@ -72,14 +72,45 @@ Academic requirements:
 - Set action_verb to the verb immediately after the opening phrase.
 - Use revised Bloom levels BT1 to BT6 with these categories:
   BT1 Remember, BT2 Understand, BT3 Apply, BT4 Analyse, BT5 Evaluate, BT6 Create.
-- Map each CO to one or more actual syllabus units using integers 1, 2 and 3 only.
-- Map at least one BT3 (Apply) or BT4 (Analyse) outcome to each of the three units.
-- Choose Bloom levels that fit the syllabus and the action verb. Use varied levels where academically appropriate.
+- Start CO1 at BT2 (Understand) or BT3 (Apply), as supported by the syllabus. Order CO1 to
+  CO5 from lower to higher cognitive demand. Allow ties where appropriate and make CO5
+  higher than CO1. CO5 can end at BT4 when the syllabus supports that ceiling.
+- Assign one Bloom level per CO. If more than one level fits, keep the highest level
+  that the assessable capability and syllabus support. Align the verb and category with it.
+- Use BT5 only for judgement against criteria and BT6 only for producing an original
+  design, plan, or artefact. Theory courses do not require BT5 or BT6. In practical courses,
+  check the ninth, tenth, or final experiment for a genuine design or creation task.
+  Following a prescribed lab procedure is typically BT3, even late in the course.
+- For syllabus-backed PBL case studies, assignments, and mini-projects, use BT5
+  when learners evaluate alternatives against criteria and BT6 when they create an
+  original solution or artefact. The presence of a PBL activity alone does not justify either level.
+- For written question-paper coverage, emphasise BT3 and BT4 across the units.
+  Use higher-order levels where the assessed activity warrants them.
+- Map every CO to one or more of Units 1, 2, and 3. Each unit must map to at least three
+  distinct COs, including at least one at BT3 or BT4. A CO may map to several units when
+  its capability genuinely draws on each of them. Use syllabus evidence for every mapping.
 - Avoid repetitive or near-identical outcomes.
 - Use language suitable for formal university curriculum documentation.
 - Return JSON only, without markdown fences or explanatory text.
 """
-    response = generate_text(client, prompt, json_output=True, retry=True)
+    for attempt in range(2):
+        response = generate_text(client, prompt, json_output=True, retry=True)
+        outcomes = _clean_outcomes(response)
+        failures = [check["message"] for check in bloom_mapping_checks(outcomes) if not check["passed"]]
+        if all(outcome["mapped_units"] for outcome in outcomes) and not failures:
+            return {"course_outcomes": outcomes}
+        if any(not outcome["mapped_units"] for outcome in outcomes):
+            failures.append("Every CO must map to at least one of Units 1, 2, and 3.")
+        if attempt == 0:
+            prompt += (
+                "\nThe previous attempt failed these checks. Generate a corrected set using the syllabus:\n- "
+                + "\n- ".join(failures)
+            )
+
+    raise GeminiError("Gemini could not satisfy the Bloom and unit mapping requirements. " + " ".join(failures))
+
+
+def _clean_outcomes(response: str) -> list:
     try:
         result = _decode_json(response)
     except ValueError:
@@ -89,10 +120,6 @@ Academic requirements:
     if not isinstance(outcomes, list) or len(outcomes) != 5:
         raise GeminiError("Gemini did not return exactly five Course Outcomes. Please try again.")
 
-    categories = {
-        "BT1": "Remember", "BT2": "Understand", "BT3": "Apply",
-        "BT4": "Analyse", "BT5": "Evaluate", "BT6": "Create",
-    }
     cleaned = []
     for index, outcome in enumerate(outcomes, start=1):
         if not isinstance(outcome, dict):
@@ -103,21 +130,24 @@ Academic requirements:
             raise GeminiError(f"CO{index} has no assessable statement. Please try again.")
         verb, *remainder = body.split(maxsplit=1)
         statement = " ".join([OUTCOME_PREFIX, verb.lower(), *remainder])
-        level = str(outcome.get("bt_level", "BT2")).upper()
-        if level not in categories:
-            level = "BT2"
+        levels = re.findall(r"\bBT\s*([1-6])\b", str(outcome.get("bt_level", "")), re.IGNORECASE)
+        if not levels:
+            raise GeminiError(f"CO{index} has no recognised Bloom level. Please try again.")
+        level = f"BT{max(levels)}"
         mapped = outcome.get("mapped_units", [])
         if not isinstance(mapped, list):
             mapped = [mapped]
         cleaned.append({
-            "co_id": f"CO{index}",
             "statement": statement,
             "bt_level": level,
-            "bt_category": categories[level],
+            "bt_category": BT_CATEGORIES[level],
             "action_verb": str(outcome.get("action_verb", "")).strip(),
             "mapped_units": sorted({
                 int(value) for value in mapped
                 if str(value) in ("1", "2", "3")
             }),
         })
-    return {"course_outcomes": cleaned}
+    cleaned.sort(key=lambda outcome: outcome["bt_level"])
+    for index, outcome in enumerate(cleaned, start=1):
+        outcome["co_id"] = f"CO{index}"
+    return cleaned

@@ -51,7 +51,8 @@ Important: this is a development prototype, not yet a production security certif
 - Unit heading detection is heuristic. If it cannot confidently detect three units, the app presents blank unit sections for manual correction rather than guessing.
 - The academic validation layer uses deterministic checks and text similarity. Semantic duplication and syllabus relevance still require human review.
 - A repeated BT level is flagged for review rather than automatically rejected, because academic suitability takes precedence over artificial variety.
-- Each unit must have at least one CO mapped to BT3 or BT4. If the generated output fails this, revise the COs or syllabus mapping and regenerate.
+- COs progress from BT2 or BT3 to a higher syllabus-appropriate level, with one Bloom level per CO. Use BT5 for evidence-based evaluation and BT6 for genuine creation or design, including when a practical experiment or PBL task calls for it.
+- Each unit must map to at least three distinct COs, including at least one at BT3 or BT4. The generator requests a correction if a draft misses these checks.
 
 ## 6. Before production deployment
 
